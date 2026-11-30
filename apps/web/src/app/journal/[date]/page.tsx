@@ -19,6 +19,7 @@ import { RichEditor, type RichEditorHandle } from "@/components/rich-editor";
 import { Attachments } from "@/components/attachments";
 import { ReviewExport } from "@/components/review-export";
 import { useAutosave } from "@/lib/use-autosave";
+import { formatTimestamp } from "@/lib/timezone";
 import { useApi } from "@/lib/use-api";
 import { DAY_PROMPTS, wordCount } from "@/lib/note-tools";
 import { cn, fmtMoney, fmtNumber, fmtPercent } from "@/lib/utils";
@@ -266,22 +267,22 @@ function JournalDay({ date }: { date: string }) {
               )
             )}
 
-            {data && data.intraday.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Intraday cumulative net P&L</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <EquityArea
-                    data={data.intraday.map((p) => ({
-                      t: p.t.slice(11, 16),
-                      cumNetPnl: p.cumNetPnl,
-                    }))}
-                    height={200}
-                  />
-                </CardContent>
-              </Card>
-            )}
+          {data && data.intraday.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Intraday cumulative net P&L</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <EquityArea
+                  data={data.intraday.map((p) => ({
+                    t: formatTimestamp(p.t, timeZone).slice(11, 16),
+                    cumNetPnl: p.cumNetPnl,
+                  }))}
+                  height={200}
+                />
+              </CardContent>
+            </Card>
+          )}
 
             {data && data.trades.length > 0 && (
               <Card>

@@ -197,10 +197,24 @@ export function ManualTradeEntry({
       return next;
     });
 
-  const valid =
-    accountId &&
-    symbol &&
-    legs.some((leg) => leg.datetime && Number(leg.quantity) > 0 && leg.price !== "");
+  const complete = (leg: ManualLeg) =>
+    Boolean(leg.datetime) &&
+    Number(leg.quantity) > 0 &&
+    leg.price.trim() !== "" &&
+    Number.isFinite(Number(leg.price)) &&
+    (leg.fee.trim() === "" || Number.isFinite(Number(leg.fee)));
+  // The date is always pre-filled and the second quantity is auto-copied, so
+  // neither counts as the user having started a leg.
+  const started = (leg: ManualLeg) =>
+    (leg.quantity.trim() !== "" && !leg.quantityAuto) ||
+    leg.price.trim() !== "" ||
+    leg.fee.trim() !== "";
+  // A leg that is filled in only partly must not be dropped silently: losing one
+  // exit leaves the trade open with its P&L missing from the totals.
+  const unfinished = legs.flatMap((leg, index) =>
+    started(leg) && !complete(leg) ? [index + 1] : [],
+  );
+  const valid = accountId && symbol && legs.some(complete) && unfinished.length === 0;
 
   const removeLeg = (index: number) =>
     setLegs((current) => (current.length > 1 ? current.filter((_, i) => i !== index) : current));
@@ -208,37 +222,23 @@ export function ManualTradeEntry({
   const save = async () => {
     if (!valid || busy) return;
     setError("");
-    const incomplete = legs.findIndex((leg) => {
-      const started =
-        (leg.quantity.trim() !== "" && !leg.quantityAuto) ||
-        leg.price.trim() !== "" ||
-        leg.fee.trim() !== "";
-      const complete = Number(leg.quantity) > 0 && leg.price.trim() !== "" && Number.isFinite(Number(leg.price));
-      return started && !complete;
-    });
-    if (incomplete >= 0) {
-      setError(
-        `Execution ${incomplete + 1} is incomplete. Enter a quantity above 0 and a price, or remove it.`,
-      );
-      return;
-    }
     setBusy(true);
     try {
       await postJson("/api/executions", {
         accountId,
         ...(notes.trim() ? { notes } : {}),
-        executions: legs
-          .filter((leg) => leg.datetime && Number(leg.quantity) > 0 && leg.price !== "")
-          .map((leg) => ({
-            symbol,
-            ...(market !== "none" ? { assetClass: market } : {}),
-            side: leg.side,
-            quantity: Number(leg.quantity),
-            price: Number(leg.price),
-            fee: leg.fee === "" ? 0 : Number(leg.fee),
-            // Legs whose time was never edited are stamped with the moment of saving.
-            executedAt: (leg.edited ? zonedInputToIso(leg.datetime, timeZone) : null) ?? new Date().toISOString(),
-          })),
+        executions: legs.filter(complete).map((leg) => ({
+          symbol,
+          ...(market !== "none" ? { assetClass: market } : {}),
+          side: leg.side,
+          quantity: Number(leg.quantity),
+          price: Number(leg.price),
+          fee: leg.fee === "" ? 0 : Number(leg.fee),
+          // Legs whose time was never edited are stamped with the moment of saving.
+          executedAt:
+            (leg.edited ? zonedInputToIso(leg.datetime, timeZone) : null) ??
+            new Date().toISOString(),
+        })),
       });
       onSaved();
     } catch (cause) {
@@ -468,6 +468,12 @@ export function ManualTradeEntry({
           an open position.
         </p>
       </div>
+      {unfinished.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Finish or clear {unfinished.length === 1 ? "execution" : "executions"}{" "}
+          {unfinished.join(", ")}: each needs a date & time, a quantity and a price.
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
